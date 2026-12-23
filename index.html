@@ -29,15 +29,30 @@ const $ = id => document.getElementById(id);
 const c = $("c"), x = c.getContext("2d");
 const FPS = 30, DETIK = 15, N = FPS * DETIK, TAU = Math.PI * 2;
 const acak = (n, buat) => Array.from({length: n}, buat);
-const salju = acak(90, (_, i) => ({x: Math.random(), y: Math.random(), f: Math.random() * TAU, k: i % 3, m: Math.floor(i / 3) % 3}));
+const salju = acak(60, (_, i) => ({x: Math.random(), y: Math.random(), f: Math.random() * TAU, k: i % 3, m: Math.floor(i / 3) % 3}));
 const bokeh = acak(35, () => ({x: Math.random(), y: Math.random() * .75, f: Math.random() * TAU, r: .01 + Math.random() * .013}));
 let pohon, kado, lampu, butiran = [], nomorPratinjau = 0, sibuk = false;
+
+function potong(im) {
+  const k = document.createElement("canvas"); k.width = im.width; k.height = im.height;
+  const q = k.getContext("2d"); q.drawImage(im, 0, 0);
+  const d = q.getImageData(0, 0, k.width, k.height).data;
+  let x1 = k.width, y1 = k.height, x2 = 0, y2 = 0;
+  for (let py = 0; py < k.height; py++)
+    for (let px = 0; px < k.width; px++)
+      if (d[(py * k.width + px) * 4 + 3] > 20) {
+        x1 = Math.min(x1, px); x2 = Math.max(x2, px); y1 = Math.min(y1, py); y2 = Math.max(y2, py);
+      }
+  return createImageBitmap(k, x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+}
 
 async function muat() {
   if (!$("fp").files[0] || !$("fk").files[0] || !$("fl").files[0] || !$("ff").files.length)
     throw new Error("Pilih semua gambar dulu.");
   const baca = id => Promise.all([...$(id).files].map(f => createImageBitmap(f)));
   [[pohon], [kado], [lampu], butiran] = await Promise.all(["fp", "fk", "fl", "ff"].map(baca));
+  [pohon, kado, lampu] = await Promise.all([pohon, kado, lampu].map(potong));
+  butiran = await Promise.all(butiran.map(potong));
   await document.fonts.load('100px "Great Vibes"');
   if (!document.fonts.check('100px "Great Vibes"')) throw new Error("Font belum termuat, cek internet.");
 }
@@ -63,27 +78,22 @@ function gambar(t) {               // t = 0..1, loop mulus
   bokeh.forEach(b => bulat(b.x * W + Math.sin(w + b.f) * W * .006, b.y * H, b.r * H, "rgba(255,200,90,.22)"));
   x.fillStyle = "#f6f1ee"; x.beginPath(); x.ellipse(W / 2, H * 1.17, W * .7, H * .33, 0, 0, TAU); x.fill();
 
-  // pohon dan kado (kado melompat pelan)
-  const bawah = (im, px, maksW, maksH, naik) => {
+  // lampu, pohon, lalu kado (digambar terakhir = di depan pohon), alas sejajar
+  const alas = H * .92;
+  const bawah = (im, px, maksW, maksH) => {
     const s = Math.min(maksW / im.width, maksH / im.height);
-    taruh(im, px, H * .92 - im.height * s - naik, maksW, maksH);
+    taruh(im, px, alas - im.height * s, maksW, maksH);
+    return im.height * s;
   };
-  bawah(pohon, W * .27, W * .34, H * .6, 0);
-  bawah(kado, W * .7, W * .3, H * .36, Math.max(0, Math.sin(w * 5)) * H * .03);
-
-  // lampu klasik berayun di kiri dan kanan atas, dengan cahaya
-  [.09, .91].forEach((pos, j) => {
-    x.save(); x.translate(W * pos, 0); x.rotate(Math.sin(w * 3 + j * Math.PI) * .06);
-    const s = Math.min(W * .13 / lampu.width, H * .34 / lampu.height);
-    const terang = .22 + .1 * Math.sin(w * 8 + j * 2);
-    bulat(0, lampu.height * s * .55, H * .2, `rgba(255,200,90,${terang * .5})`);
-    taruh(lampu, 0, 0, W * .13, H * .34);
-    x.restore();
-  });
+  const sl = Math.min(W * .14 / lampu.width, H * .62 / lampu.height);
+  bulat(W * .72, alas - lampu.height * sl * .85, H * .16, `rgba(255,200,90,${.16 + .07 * Math.sin(w * 8)})`);
+  bawah(lampu, W * .72, W * .14, H * .62);
+  bawah(pohon, W * .43, W * .36, H * .62);
+  bawah(kado, W * .50, W * .22, H * .25);
 
   // tulisan emas: berdenyut pelan dengan kilau yang lewat
   x.save();
-  x.translate(W / 2, H * .23); const skala = 1 + Math.sin(w * 2) * .025; x.scale(skala, skala);
+  x.translate(W / 2, H * .17); const skala = 1 + Math.sin(w * 2) * .025; x.scale(skala, skala);
   x.font = `${H * .17}px "Great Vibes"`; x.textAlign = "center"; x.textBaseline = "middle";
   const lebar = x.measureText("Merry Christmas").width;
   const kilau = -lebar + ((t * 3) % 1) * lebar * 2;
@@ -97,7 +107,7 @@ function gambar(t) {               // t = 0..1, loop mulus
   // 3 model butiran salju
   salju.forEach(s => {
     const im = butiran[s.m % butiran.length];
-    const ukuran = H * [.018, .028, .042][s.k];
+    const ukuran = H * [.045, .065, .09][s.k];
     const y = ((s.y + t * (s.k + 1)) % 1) * H * 1.1 - H * .05;
     x.save(); x.translate(s.x * W + Math.sin(w * 3 + s.f) * W * .008, y);
     x.rotate(w * (s.f > Math.PI ? 1 : -1) + s.f);
@@ -156,3 +166,4 @@ $("buat").onclick = async () => {
 </script>
 </body>
 </html>
+
