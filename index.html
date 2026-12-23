@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merry Christmas 4K</title>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">
+<style>
+  body{font-family:system-ui,sans-serif;background:#4a0710;color:#eef3fb;max-width:900px;margin:auto;padding:16px}
+  label{display:block;margin:12px 0}
+  button,select{font-size:1rem;padding:8px 16px;margin-right:8px}
+  canvas{width:100%;margin-top:12px;border-radius:8px}
+</style>
+</head>
+<body>
+<h1>Video Natal 16:9</h1>
+<label>Pohon (tree1): <input type="file" id="fp" accept="image/png"></label>
+<label>Kado (bungkus3): <input type="file" id="fk" accept="image/png"></label>
+<label>Lampu klasik (lampu1): <input type="file" id="fl" accept="image/png"></label>
+<label>Salju (pilih salju1, salju2, salju3): <input type="file" id="ff" accept="image/png" multiple></label>
+<select id="ukuran"><option value="3840">4K (3840×2160)</option><option value="1920">HD (1920×1080)</option></select>
+<button id="lihat">Pratinjau</button><button id="buat">Buat MP4</button>
+<p id="status">Pilih gambar dulu.</p>
+<canvas id="c" width="1920" height="1080"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const c = $("c"), x = c.getContext("2d");
+const FPS = 30, DETIK = 15, N = FPS * DETIK, TAU = Math.PI * 2;
+const acak = (n, buat) => Array.from({length: n}, buat);
+const salju = acak(90, (_, i) => ({x: Math.random(), y: Math.random(), f: Math.random() * TAU, k: i % 3, m: Math.floor(i / 3) % 3}));
+const bokeh = acak(35, () => ({x: Math.random(), y: Math.random() * .75, f: Math.random() * TAU, r: .01 + Math.random() * .013}));
+let pohon, kado, lampu, butiran = [], nomorPratinjau = 0, sibuk = false;
+
+async function muat() {
+  if (!$("fp").files[0] || !$("fk").files[0] || !$("fl").files[0] || !$("ff").files.length)
+    throw new Error("Pilih semua gambar dulu.");
+  const baca = id => Promise.all([...$(id).files].map(f => createImageBitmap(f)));
+  [[pohon], [kado], [lampu], butiran] = await Promise.all(["fp", "fk", "fl", "ff"].map(baca));
+  await document.fonts.load('100px "Great Vibes"');
+  if (!document.fonts.check('100px "Great Vibes"')) throw new Error("Font belum termuat, cek internet.");
+}
+
+// gambar PNG: (px, py) = titik tengah atas, muat di dalam kotak maksW x maksH
+function taruh(im, px, py, maksW, maksH) {
+  const s = Math.min(maksW / im.width, maksH / im.height);
+  x.drawImage(im, px - im.width * s / 2, py, im.width * s, im.height * s);
+  return im.height * s;
+}
+
+function bulat(px, py, r, warna) {
+  const g = x.createRadialGradient(px, py, 0, px, py, r);
+  g.addColorStop(0, warna); g.addColorStop(.5, warna); g.addColorStop(1, "transparent");
+  x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, TAU); x.fill();
+}
+
+function gambar(t) {               // t = 0..1, loop mulus
+  const W = c.width, H = c.height, w = TAU * t;
+  const g = x.createRadialGradient(W / 2, H * .4, 0, W / 2, H * .4, W * .65);
+  g.addColorStop(0, "#b3121f"); g.addColorStop(1, "#3d0309");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  bokeh.forEach(b => bulat(b.x * W + Math.sin(w + b.f) * W * .006, b.y * H, b.r * H, "rgba(255,200,90,.22)"));
+  x.fillStyle = "#f6f1ee"; x.beginPath(); x.ellipse(W / 2, H * 1.17, W * .7, H * .33, 0, 0, TAU); x.fill();
+
+  // pohon dan kado (kado melompat pelan)
+  const bawah = (im, px, maksW, maksH, naik) => {
+    const s = Math.min(maksW / im.width, maksH / im.height);
+    taruh(im, px, H * .92 - im.height * s - naik, maksW, maksH);
+  };
+  bawah(pohon, W * .27, W * .34, H * .6, 0);
+  bawah(kado, W * .7, W * .3, H * .36, Math.max(0, Math.sin(w * 5)) * H * .03);
+
+  // lampu klasik berayun di kiri dan kanan atas, dengan cahaya
+  [.09, .91].forEach((pos, j) => {
+    x.save(); x.translate(W * pos, 0); x.rotate(Math.sin(w * 3 + j * Math.PI) * .06);
+    const s = Math.min(W * .13 / lampu.width, H * .34 / lampu.height);
+    const terang = .22 + .1 * Math.sin(w * 8 + j * 2);
+    bulat(0, lampu.height * s * .55, H * .2, `rgba(255,200,90,${terang * .5})`);
+    taruh(lampu, 0, 0, W * .13, H * .34);
+    x.restore();
+  });
+
+  // tulisan emas: berdenyut pelan dengan kilau yang lewat
+  x.save();
+  x.translate(W / 2, H * .23); const skala = 1 + Math.sin(w * 2) * .025; x.scale(skala, skala);
+  x.font = `${H * .17}px "Great Vibes"`; x.textAlign = "center"; x.textBaseline = "middle";
+  const lebar = x.measureText("Merry Christmas").width;
+  const kilau = -lebar + ((t * 3) % 1) * lebar * 2;
+  const emas = x.createLinearGradient(kilau - lebar, 0, kilau + lebar, 0);
+  [[0, "#c8921f"], [.4, "#e8b83e"], [.5, "#fff6c2"], [.6, "#e8b83e"], [1, "#c8921f"]]
+    .forEach(([p, warna]) => emas.addColorStop(p, warna));
+  x.shadowColor = "rgba(0,0,0,.45)"; x.shadowBlur = H * .012; x.shadowOffsetY = H * .006;
+  x.fillStyle = emas; x.fillText("Merry Christmas", 0, 0);
+  x.restore();
+
+  // 3 model butiran salju
+  salju.forEach(s => {
+    const im = butiran[s.m % butiran.length];
+    const ukuran = H * [.018, .028, .042][s.k];
+    const y = ((s.y + t * (s.k + 1)) % 1) * H * 1.1 - H * .05;
+    x.save(); x.translate(s.x * W + Math.sin(w * 3 + s.f) * W * .008, y);
+    x.rotate(w * (s.f > Math.PI ? 1 : -1) + s.f);
+    x.globalAlpha = .9;
+    taruh(im, 0, -ukuran / 2, ukuran, ukuran);
+    x.restore();
+  });
+}
+
+function aturUkuran() {
+  c.width = +$("ukuran").value; c.height = c.width * 9 / 16;
+}
+
+$("lihat").onclick = async () => {
+  if (sibuk) return;
+  try {
+    await muat(); aturUkuran();
+    cancelAnimationFrame(nomorPratinjau);
+    const putar = ms => { gambar((ms / 1000 / DETIK) % 1); nomorPratinjau = requestAnimationFrame(putar); };
+    nomorPratinjau = requestAnimationFrame(putar);
+    $("status").textContent = "Pratinjau berjalan.";
+  } catch (e) { $("status").textContent = e.message; }
+};
+
+$("buat").onclick = async () => {
+  if (sibuk) return;
+  sibuk = true;
+  try {
+    if (!window.VideoEncoder) throw new Error("Buka di Chrome atau Edge versi terbaru.");
+    await muat(); cancelAnimationFrame(nomorPratinjau); aturUkuran();
+    const atur = {codec: "avc1.640033", width: c.width, height: c.height, framerate: FPS,
+                  bitrate: c.width > 2000 ? 40e6 : 15e6};
+    if (!(await VideoEncoder.isConfigSupported(atur)).supported)
+      throw new Error("Perangkat ini tidak bisa membuat ukuran tersebut. Pilih HD.");
+    const muxer = new Mp4Muxer.Muxer({target: new Mp4Muxer.ArrayBufferTarget(),
+      video: {codec: "avc", width: c.width, height: c.height, frameRate: FPS}, fastStart: "in-memory"});
+    let gagal;
+    const enc = new VideoEncoder({output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => gagal = e});
+    enc.configure(atur);
+    for (let i = 0; i < N; i++) {
+      if (gagal) throw gagal;
+      gambar(i / N);
+      const frame = new VideoFrame(c, {timestamp: i * 1e6 / FPS, duration: 1e6 / FPS});
+      enc.encode(frame, {keyFrame: i % 60 === 0}); frame.close();
+      while (enc.encodeQueueSize > 5 && !gagal) await new Promise(r => setTimeout(r, 10));
+      if (i % 15 === 0) { $("status").textContent = `Membuat video: ${Math.round(i / N * 100)}%`; await new Promise(r => setTimeout(r)); }
+    }
+    await enc.flush(); muxer.finalize();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([muxer.target.buffer], {type: "video/mp4"}));
+    a.download = "merry_christmas_4k.mp4"; a.click();
+    $("status").textContent = "Selesai. merry_christmas_4k.mp4 sudah diunduh.";
+  } catch (e) { $("status").textContent = "Gagal: " + e.message; }
+  sibuk = false;
+};
+</script>
+</body>
+</html>
